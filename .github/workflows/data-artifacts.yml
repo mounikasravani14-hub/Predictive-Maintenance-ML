@@ -1,0 +1,28 @@
+name: Prepare Predictive Maintenance Artifacts
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'artifacts/train.csv'
+      - 'artifacts/test.csv'
+      - '.github/workflows/data-artifacts.yml'
+  workflow_dispatch:
+
+jobs:
+  prepare-artifacts:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Upload training and testing data
+        uses: actions/upload-artifact@v4
+        with:
+          name: predictive-maintenance-data
+          path: |
+            artifacts/train.csv
+            artifacts/test.csv
+          if-no-files-found: error
