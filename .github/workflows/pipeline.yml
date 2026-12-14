@@ -1,0 +1,226 @@
+
+name: Predictive Maintenance End-to-End Pipeline
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'data/**'
+      - 'artifacts/train.csv'
+      - 'artifacts/test.csv'
+      - '.github/workflows/pipeline.yml'
+      - 'requirements.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+
+  data-preparation:
+    name: Data Validation and Preparation
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pandas scikit-learn
+
+      - name: Validate and split dataset
+        run: |
+          python - <<'PY'
+          import pandas as pd
+          from pathlib import Path
+          from sklearn.model_selection import train_test_split
+
+          data_path = Path("data/engine_data.csv")
+          df = pd.read_csv(data_path)
+
+          required_columns = [
+              "Engine rpm",
+              "Lub oil pressure",
+              "Fuel pressure",
+              "Coolant pressure",
+              "lub oil temp",
+              "Coolant temp",
+              "Engine Condition"
+          ]
+
+          missing = set(required_columns) - set(df.columns)
+          if missing:
+              raise ValueError(f"Missing columns: {missing}")
+
+          df = df[required_columns].dropna()
+
+          X = df.drop(columns=["Engine Condition"])
+          y = df["Engine Condition"]
+
+          X_train, X_test, y_train, y_test = train_test_split(
+              X,
+              y,
+              test_size=0.20,
+              random_state=42,
+              stratify=y
+          )
+
+          output_dir = Path("workflow_data")
+          output_dir.mkdir(exist_ok=True)
+
+          train = X_train.copy()
+          train["Engine Condition"] = y_train
+
+          test = X_test.copy()
+          test["Engine Condition"] = y_test
+
+          train.to_csv(output_dir / "train.csv", index=False)
+          test.to_csv(output_dir / "test.csv", index=False)
+
+          print("Dataset validation and splitting completed.")
+          print("Original dataset shape:", df.shape)
+          print("Training data shape:", train.shape)
+          print("Testing data shape:", test.shape)
+          PY
+
+      - name: Upload prepared data as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: predictive-maintenance-data
+          path: workflow_data/
+          if-no-files-found: error
+
+  model-building:
+    name: Model Training and MLflow Tracking
+    runs-on: ubuntu-latest
+    needs: data-preparation
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pandas scikit-learn joblib mlflow
+
+      - name: Download prepared data artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: predictive-maintenance-data
+          path: workflow_data/
+
+      - name: Train, evaluate and log model
+        run: |
+          python - <<'PY'
+          import pandas as pd
+          import joblib
+          import mlflow
+          import mlflow.sklearn
+
+          from pathlib import Path
+          from sklearn.ensemble import GradientBoostingClassifier
+          from sklearn.metrics import (
+              accuracy_score,
+              precision_score,
+              recall_score,
+              f1_score,
+              classification_report
+          )
+
+          train = pd.read_csv("workflow_data/train.csv")
+          test = pd.read_csv("workflow_data/test.csv")
+
+          target = "Engine Condition"
+
+          X_train = train.drop(columns=[target])
+          y_train = train[target]
+
+          X_test = test.drop(columns=[target])
+          y_test = test[target]
+
+          model = GradientBoostingClassifier(
+              learning_rate=0.1,
+              max_depth=3,
+              min_samples_split=5,
+              n_estimators=100,
+              random_state=42
+          )
+
+          mlflow.set_tracking_uri("file:./mlruns")
+          mlflow.set_experiment("Predictive_Maintenance_Experiments")
+
+          with mlflow.start_run(run_name="Pipeline_Gradient_Boosting"):
+
+              model.fit(X_train, y_train)
+              predictions = model.predict(X_test)
+
+              metrics = {
+                  "accuracy": accuracy_score(y_test, predictions),
+                  "weighted_precision": precision_score(
+                      y_test, predictions, average="weighted",
+                      zero_division=0
+                  ),
+                  "weighted_recall": recall_score(
+                      y_test, predictions, average="weighted",
+                      zero_division=0
+                  ),
+                  "weighted_f1": f1_score(
+                      y_test, predictions, average="weighted",
+                      zero_division=0
+                  ),
+                  "faulty_engine_recall": recall_score(
+                      y_test, predictions, pos_label=1,
+                      zero_division=0
+                  )
+              }
+
+              mlflow.log_params(model.get_params())
+              mlflow.log_metrics(metrics)
+              mlflow.sklearn.log_model(model, artifact_path="model")
+
+              print("Model evaluation:")
+              for name, value in metrics.items():
+                  print(f"{name}: {value:.4f}")
+
+              print(classification_report(y_test, predictions))
+
+              output_dir = Path("artifacts")
+              output_dir.mkdir(exist_ok=True)
+
+              joblib.dump(
+                  model,
+                  output_dir / "best_gradient_boosting_model.pkl"
+              )
+
+              print("Trained model saved successfully.")
+
+          PY
+
+      - name: Commit trained model to GitHub
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add artifacts/best_gradient_boosting_model.pkl
+
+          if git diff --cached --quiet; then
+            echo "No model changes to commit."
+          else
+            git commit -m "Update trained Gradient Boosting model"
+            git push origin HEAD:main
+          fi
