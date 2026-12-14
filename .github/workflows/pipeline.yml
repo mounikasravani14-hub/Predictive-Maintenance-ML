@@ -193,7 +193,11 @@ jobs:
 
               mlflow.log_params(model.get_params())
               mlflow.log_metrics(metrics)
-              mlflow.sklearn.log_model(model, artifact_path="model")
+              mlflow.sklearn.log_model(
+              model,
+              name="gradient_boosting_model",
+              serialization_format="cloudpickle"
+              )
 
               print("Model evaluation:")
               for name, value in metrics.items():
