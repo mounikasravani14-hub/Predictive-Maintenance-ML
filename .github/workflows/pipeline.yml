@@ -161,6 +161,8 @@ jobs:
               random_state=42
           )
 
+          import os
+          os.environ["MLFLOW_ALLOW_FILE_STORE"] = "true"
           mlflow.set_tracking_uri("file:./mlruns")
           mlflow.set_experiment("Predictive_Maintenance_Experiments")
 
