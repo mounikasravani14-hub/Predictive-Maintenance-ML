@@ -108,7 +108,7 @@ if submitted:
         if prediction == 1:
             st.error("Predicted Condition: Faulty Engine")
         else:
-            st.success("Predicted Condition: Active Engine")
+            st.success("Predicted Condition: Healthy Engine")
 
     except Exception as e:
         st.error(f"Prediction failed: {e}")
