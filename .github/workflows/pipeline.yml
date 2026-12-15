@@ -7,8 +7,6 @@ on:
       - main
     paths:
       - 'data/**'
-      - 'artifacts/train.csv'
-      - 'artifacts/test.csv'
       - '.github/workflows/pipeline.yml'
       - 'requirements.txt'
   workflow_dispatch:
