@@ -217,10 +217,8 @@ jobs:
 
           PY
 
-      - name: Commit trained model to GitHub
-           git commit -m "Update trained Gradient Boosting model"
-           git push origin HEAD:main
-        run: |
+            - name: Commit trained model to GitHub
+              run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
@@ -230,5 +228,13 @@ jobs:
             echo "No model changes to commit."
           else
             git commit -m "Update trained Gradient Boosting model"
+
+            # Fetch latest changes from GitHub
+            git fetch origin main
+
+            # Rebase the model commit on the latest main
+            git rebase origin/main
+
+            # Push the updated commit
             git push origin HEAD:main
           fi
